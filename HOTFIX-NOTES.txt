@@ -1,0 +1,35 @@
+Farm to Fortune v0.1.35 — Render and itch.io deployment hotfix
+
+Changes
+- Prepared the Node/WebSocket server for Render Free Web Service deployment.
+- Added a Singapore-region Render Blueprint with Free plan, npm ci, health check and automatic deploys.
+- Added graceful SIGTERM/SIGINT shutdown handling for Render redeploys.
+- Production WebSocket connections now retry indefinitely instead of timing out while a sleeping free server wakes.
+- Login messaging explains that the free server may take up to 60 seconds to connect.
+- Host and Join are disabled while connecting; duplicate connection attempts are prevented.
+- Added production server URL validation so an itch.io build cannot silently connect to the wrong host.
+- Rebuilt the itch.io PowerShell build script with URL normalization, asset audit, production build, ZIP-root validation and SHA-256 generation.
+- Added client/.env.production.example.
+- Added ONLINE-DEPLOYMENT-GUIDE.md with terminal and website instructions.
+- Updated README.md, package versions and .gitignore.
+
+Changed files
+- .gitignore
+- HOTFIX-NOTES.txt
+- README.md
+- ONLINE-DEPLOYMENT-GUIDE.md
+- build-itch.ps1
+- render.yaml
+- package.json
+- client/package.json
+- client/.env.production.example
+- client/src/config.js
+- client/src/net/GameSocket.js
+- client/src/scenes/StartScene.js
+- server/package.json
+- server/src/index.js
+
+Restart requirements
+- Client restart required.
+- Server restart required.
+- Run npm install only if dependencies are missing locally; no new packages were added.

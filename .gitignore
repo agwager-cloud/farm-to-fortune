@@ -1,0 +1,11 @@
+node_modules/
+dist/
+release/
+.env
+.env.local
+.env.production
+*.log
+.DS_Store
+client/itch-upload.zip
+client/.env
+client/.env.production

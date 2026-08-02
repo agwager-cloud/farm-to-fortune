@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: farm-to-fortune-server
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeployTrigger: commit
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+      - key: MAX_PLAYERS
+        value: "40"

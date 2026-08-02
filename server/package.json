@@ -1,0 +1,16 @@
+{
+  "name": "farm-to-fortune-server",
+  "private": true,
+  "version": "0.1.35",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "ws": "8.21.1"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}
