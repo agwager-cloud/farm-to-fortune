@@ -1,35 +1,61 @@
-Farm to Fortune v0.1.35 — Render and itch.io deployment hotfix
+Farm to Fortune v0.1.38 hotfix
 
-Changes
-- Prepared the Node/WebSocket server for Render Free Web Service deployment.
-- Added a Singapore-region Render Blueprint with Free plan, npm ci, health check and automatic deploys.
-- Added graceful SIGTERM/SIGINT shutdown handling for Render redeploys.
-- Production WebSocket connections now retry indefinitely instead of timing out while a sleeping free server wakes.
-- Login messaging explains that the free server may take up to 60 seconds to connect.
-- Host and Join are disabled while connecting; duplicate connection attempts are prevented.
-- Added production server URL validation so an itch.io build cannot silently connect to the wrong host.
-- Rebuilt the itch.io PowerShell build script with URL normalization, asset audit, production build, ZIP-root validation and SHA-256 generation.
-- Added client/.env.production.example.
-- Added ONLINE-DEPLOYMENT-GUIDE.md with terminal and website instructions.
-- Updated README.md, package versions and .gitignore.
+Summary
+- Smoothed the fishing minigame for every connected player, including non-host devices.
+- Added host player removal controls in both the Lobby and active Farm scene.
+- Removed players are told to change their name, and the same removed name cannot rejoin that room.
+- Removed the in-game fullscreen button from all scenes; itch.io's built-in fullscreen control remains available.
 
-Changed files
-- .gitignore
-- HOTFIX-NOTES.txt
-- README.md
-- ONLINE-DEPLOYMENT-GUIDE.md
-- build-itch.ps1
-- render.yaml
+Fishing performance improvements
+- Fishing marker movement is fully local and no longer depends on network snapshots.
+- Full HUD reconstruction is deferred while the short fishing minigame is active.
+- The marker and timer bar use compositor transforms rather than layout-heavy position/width updates.
+- Frequently used fishing DOM elements are cached instead of searched for every frame.
+- Secondary fishing text/timer updates are throttled while marker movement remains frame-smooth.
+- Large frame-time spikes are clamped so the marker cannot jump across the target after a brief device slowdown.
+- Expensive overlay backdrop blur was removed from the fishing screen.
+- These changes apply equally to hosts, joined players, Basic Farm, Full Farm and the tutorial.
+
+Host moderation
+- Lobby: the host sees a compact Remove player button on every non-host player card.
+- Farm: the host sees a Manage Players button below How to Play.
+- The Farm management overlay can be opened and closed and lists every connected player.
+- The host cannot remove themselves.
+- Removed players return to the Start scene with this message:
+  "The host removed you from the room. Change your player name before rejoining."
+- A removed name is blocked from rejoining the same room until the player chooses a different name.
+- Removing a player during a match also removes their private game state and leaderboard entry.
+
+Fullscreen
+- Removed Farm to Fortune's own fullscreen button and its button code/styles.
+- itch.io's built-in Fullscreen button remains the intended fullscreen control.
+- Existing responsive/fullscreen viewport handling and iPad gesture protection remain active.
+
+Files changed
 - package.json
+- build-itch.ps1
+- client/index.html
 - client/package.json
-- client/.env.production.example
-- client/src/config.js
-- client/src/net/GameSocket.js
+- client/package-lock.json
+- client/src/main.js
+- client/src/state.js
+- client/src/styles.css
 - client/src/scenes/StartScene.js
+- client/src/scenes/LobbyScene.js
+- client/src/scenes/FarmScene.js
 - server/package.json
+- server/package-lock.json
 - server/src/index.js
 
-Restart requirements
-- Client restart required.
-- Server restart required.
-- Run npm install only if dependencies are missing locally; no new packages were added.
+Restart / deployment requirements
+- Client rebuild and itch.io upload required.
+- Server restart / Render redeploy required.
+- No new npm packages were added.
+
+Validation completed
+- Modified JavaScript syntax checks passed.
+- Live two-client WebSocket test passed for lobby removal, forced rename, changed-name rejoin, game start, non-host fishing challenge and in-game removal.
+- Case-sensitive asset audit passed for all 46 public assets.
+- Production client build passed.
+- itch.io validation passed with the correct secure Render WebSocket URL.
+- The built client contains no in-game fullscreen button.

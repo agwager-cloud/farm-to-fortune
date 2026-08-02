@@ -522,6 +522,9 @@ function handleMessage(socket, message) {
     case "setPlayerType":
       setPlayerType(socket, room, meta, message);
       break;
+    case "removePlayer":
+      removePlayerByHost(socket, room, meta, message);
+      break;
     case "startGame":
       startGame(socket, room, meta);
       break;
@@ -578,7 +581,8 @@ function createRoom(socket, message) {
     lastDealDish: null,
     activeFarmEvent: null,
     nextFarmEventAt: 0,
-    lastFarmEventType: null
+    lastFarmEventType: null,
+    removedNames: new Set()
   };
 
   rooms.set(roomCode, room);
@@ -612,6 +616,14 @@ function joinRoom(socket, message) {
     send(socket, {
       type: "serverError",
       message: "Enter a valid player name."
+    });
+    return;
+  }
+
+  if (room.removedNames?.has(normalizeName(name))) {
+    send(socket, {
+      type: "serverError",
+      message: "You were removed from this room. Change your player name before rejoining."
     });
     return;
   }
@@ -663,6 +675,51 @@ function joinRoom(socket, message) {
   }
 
   sendJoined(socket, room, player);
+  broadcastRoomState(room);
+}
+
+function removePlayerByHost(socket, room, meta, message) {
+  if (room.hostId !== meta.playerId) {
+    send(socket, {
+      type: "serverError",
+      message: "Only the host can remove players."
+    });
+    return;
+  }
+
+  if (!new Set(["lobby", "game"]).has(room.phase)) return;
+
+  const targetPlayerId = String(message.playerId || "");
+  if (!targetPlayerId || targetPlayerId === room.hostId) {
+    send(socket, {
+      type: "serverError",
+      message: "The host cannot remove themselves."
+    });
+    return;
+  }
+
+  const target = room.players.get(targetPlayerId);
+  if (!target) {
+    send(socket, {
+      type: "serverError",
+      message: "That player is no longer connected."
+    });
+    return;
+  }
+
+  room.removedNames ??= new Set();
+  room.removedNames.add(normalizeName(target.name));
+  room.players.delete(targetPlayerId);
+  room.gameStates.delete(targetPlayerId);
+  socketMeta.delete(target.socket);
+  room.lastSnapshotAt = 0;
+
+  send(target.socket, {
+    type: "playerRemoved",
+    roomCode: room.code,
+    message: "The host removed you from the room. Change your player name before rejoining."
+  });
+
   broadcastRoomState(room);
 }
 
@@ -1740,6 +1797,10 @@ function removeSocketFromRoom(socket) {
   }
 
   broadcastRoomState(room);
+}
+
+function normalizeName(value) {
+  return cleanName(value).toLocaleLowerCase();
 }
 
 function cleanName(value) {

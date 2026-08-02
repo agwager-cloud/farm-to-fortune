@@ -53,6 +53,31 @@ input {
   height: 100% !important;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+  touch-action: none;
+}
+
+/* v0.1.37 — prevent iPad Safari multi-touch from becoming page zoom or a
+   fullscreen-dismiss gesture while preserving simultaneous game controls. */
+html.gameplay-touch-lock,
+body.gameplay-touch-lock {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+  touch-action: none !important;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+body.gameplay-touch-lock #game-shell,
+body.gameplay-touch-lock #game-shell *,
+body.gameplay-touch-lock #game-container,
+body.gameplay-touch-lock #ui-root,
+body.gameplay-touch-lock canvas {
+  overscroll-behavior: none;
+  touch-action: none !important;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #ui-root {
@@ -5121,4 +5146,268 @@ body.start-scene-active:not(.keyboard-active) .start-panel,
 body.start-scene-active:not(.keyboard-active) .start-form-panel,
 body.start-scene-active:not(.keyboard-active) .start-landscape-grid {
   transition: none;
+}
+
+/* v0.1.36 — itch.io fullscreen viewport-safe presentation. */
+html:fullscreen,
+html:-webkit-full-screen,
+body:fullscreen,
+body:-webkit-full-screen {
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+  background: #0e2119;
+}
+
+:fullscreen #game-shell,
+:-webkit-full-screen #game-shell {
+  width: 100dvw;
+  height: 100dvh;
+  min-height: 100dvh;
+}
+
+:fullscreen #game-container,
+:-webkit-full-screen #game-container {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+@media (display-mode: fullscreen), (display-mode: standalone) {
+  #game-container {
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+/* v0.1.38 — host moderation controls and smoother local fishing animation. */
+.lobby-remove-player-button,
+.manage-remove-button {
+  min-width: 0;
+  border: 1px solid #ffc39b;
+  border-radius: 6px;
+  background: #a54435;
+  color: #fff8e7;
+  font-family: "Arial Black", sans-serif;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.lobby-remove-player-button {
+  width: 100%;
+  min-height: 22px;
+  margin-top: 5px;
+  padding: 2px 5px;
+  font-size: 0.68em;
+  line-height: 1;
+}
+
+.lobby-remove-player-button:hover,
+.lobby-remove-player-button:focus-visible,
+.manage-remove-button:hover,
+.manage-remove-button:focus-visible {
+  background: #c25340;
+  outline: 2px solid #ffe68f;
+  outline-offset: 1px;
+}
+
+.lobby-remove-player-button:disabled,
+.manage-remove-button:disabled {
+  opacity: 0.48;
+  cursor: wait;
+}
+
+.manage-players-button {
+  pointer-events: auto;
+  position: absolute;
+  left: 2.1%;
+  top: 15.2%;
+  z-index: 34;
+  min-width: 104px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-bottom-width: 3px;
+  background: #efb75a;
+  font-size: 0.72em;
+}
+
+.manage-players-button[hidden] {
+  display: none !important;
+}
+
+.manage-players-overlay {
+  pointer-events: auto;
+  position: absolute;
+  left: 12.4%;
+  top: 13.5%;
+  z-index: 125;
+  width: 50%;
+  max-height: 69%;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  padding: 1.4% 1.6%;
+  overflow: hidden;
+  border-width: 3px;
+  background:
+    radial-gradient(circle at top left, rgb(130 188 111 / 18%), transparent 45%),
+    linear-gradient(180deg, rgb(28 72 52 / 99%), rgb(12 43 31 / 99%));
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 9%),
+    0 10px 0 rgb(7 29 21 / 82%),
+    0 18px 38px rgb(0 0 0 / 46%);
+}
+
+.manage-players-overlay[hidden] {
+  display: none !important;
+}
+
+.manage-players-note {
+  margin: 3px 32px 8px 0;
+  color: #d9f7e1;
+  font-size: 0.82em;
+  line-height: 1.2;
+}
+
+.manage-players-list {
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+
+.manage-player-row {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+  border: 1px solid rgb(174 220 175 / 32%);
+  border-radius: 7px;
+  background: rgb(255 255 255 / 7%);
+}
+
+.manage-player-row.is-you {
+  border-color: #ffe68f;
+  background: rgb(255 230 143 / 10%);
+}
+
+.manage-player-number {
+  color: #bce7c4;
+  font-weight: 900;
+  text-align: center;
+}
+
+.manage-player-name {
+  min-width: 0;
+  overflow: hidden;
+  color: #fff8dc;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.manage-player-host {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #ffe68f;
+  color: #4c341e;
+  font-family: "Arial Black", sans-serif;
+  font-size: 0.68em;
+}
+
+.manage-remove-button {
+  min-height: 27px;
+  padding: 4px 9px;
+  font-size: 0.72em;
+}
+
+.manage-players-empty {
+  padding: 9px;
+  border-radius: 7px;
+  background: rgb(0 0 0 / 18%);
+  color: #d9f7e1;
+  text-align: center;
+}
+
+/* The fishing meter is fully local once a challenge begins. Compositor-only
+   transforms avoid layout work while WebSocket snapshots continue arriving. */
+.fishing-overlay {
+  backdrop-filter: none;
+  contain: layout paint;
+}
+
+.fishing-card {
+  contain: layout paint;
+}
+
+.fishing-marker {
+  left: 0;
+  transform: translate3d(0, -50%, 0) translateX(-50%);
+  will-change: transform;
+}
+
+.fishing-time-track span {
+  transform: scaleX(1);
+  transform-origin: left center;
+  will-change: transform;
+}
+
+@media (pointer: coarse), (hover: none) {
+  .manage-players-button,
+  .manage-remove-button,
+  .lobby-remove-player-button {
+    touch-action: none;
+  }
+}
+
+.compact-landscape .lobby-remove-player-button {
+  min-height: 18px;
+  margin-top: 3px;
+  padding: 1px 3px;
+  font-size: 0.58em;
+}
+
+.compact-landscape .manage-players-button {
+  left: 1.3%;
+  top: 14.8%;
+  min-width: 82px;
+  min-height: 23px;
+  padding: 2px 5px;
+  border-bottom-width: 2px;
+  font-size: 0.59em;
+}
+
+.compact-landscape .manage-players-overlay {
+  left: 10.5%;
+  top: 11.8%;
+  width: 55%;
+  max-height: 75%;
+  padding: 1% 1.2%;
+  border-width: 2px;
+  font-size: 0.84em;
+}
+
+.compact-landscape .manage-players-note {
+  margin-bottom: 5px;
+  font-size: 0.72em;
+}
+
+.compact-landscape .manage-players-list {
+  gap: 3px;
+}
+
+.compact-landscape .manage-player-row {
+  grid-template-columns: 1.6em minmax(0, 1fr) auto;
+  gap: 4px;
+  padding: 3px 5px;
+}
+
+.compact-landscape .manage-remove-button {
+  min-height: 21px;
+  padding: 2px 6px;
+  font-size: 0.64em;
 }

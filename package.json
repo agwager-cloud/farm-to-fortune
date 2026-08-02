@@ -1,7 +1,7 @@
 {
   "name": "farm-to-fortune-starter",
   "private": true,
-  "version": "0.1.35",
+  "version": "0.1.38",
   "scripts": {
     "install:all": "npm --prefix client install && npm --prefix server install",
     "build": "npm --prefix client run build",

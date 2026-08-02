@@ -181,6 +181,8 @@ export class FarmScene extends Phaser.Scene {
     this.recipeTooltipTouchMode = false;
     this.recipeTooltipHideTimer = null;
     this.localFishingPenaltyUntil = 0;
+    this.managePlayersOpen = false;
+    this.hudRefreshPending = false;
   }
 
   isBasicMode() {
@@ -204,6 +206,12 @@ export class FarmScene extends Phaser.Scene {
   }
 
   create() {
+    // Lock Safari's page-level touch gestures only while the farm is active.
+    // The virtual joystick and action button still receive independent pointer
+    // events, but two simultaneous touches cannot become a browser pinch/pan.
+    document.documentElement.classList.add("gameplay-touch-lock");
+    document.body.classList.add("gameplay-touch-lock");
+
     this.soundToggle = attachSceneAudio(this);
     this.drawWorld();
 
@@ -264,6 +272,11 @@ export class FarmScene extends Phaser.Scene {
       "farm-controls",
       `
         <button id="guide-button" class="pixel-button guide-button">HOW TO PLAY</button>
+        ${
+          this.isTutorial
+            ? ""
+            : '<button id="manage-players-button" class="pixel-button manage-players-button" type="button" hidden>MANAGE PLAYERS</button>'
+        }
 
         <section id="guide-overlay" class="hud-panel guide-overlay" hidden>
           <button id="close-guide-button" class="guide-close-button" aria-label="Close instructions">×</button>
@@ -271,6 +284,19 @@ export class FarmScene extends Phaser.Scene {
           <ol>${guideStepsHtml}</ol>
           <div class="guide-upgrades">${guideUpgradeHtml}</div>
         </section>
+
+        ${
+          this.isTutorial
+            ? ""
+            : `
+              <section id="manage-players-overlay" class="hud-panel manage-players-overlay" hidden>
+                <button id="close-manage-players-button" class="guide-close-button" type="button" aria-label="Close player management">×</button>
+                <div class="panel-heading">Manage Players</div>
+                <p class="manage-players-note">Remove inappropriate or disconnected names. Removed players must choose a different name before rejoining this room.</p>
+                <div id="manage-players-list" class="manage-players-list"></div>
+              </section>
+            `
+        }
 
         ${
           this.isTutorial
@@ -370,6 +396,7 @@ export class FarmScene extends Phaser.Scene {
 
     this.attachHudEvents();
     this.attachControlEvents();
+    this.syncHostManagementControls();
 
     this.unsubscribers = this.isTutorial
       ? []
@@ -380,13 +407,16 @@ export class FarmScene extends Phaser.Scene {
             session.latestSnapshot = message.snapshot;
             this.updateWorldFromSnapshot();
             this.playSnapshotDiffSounds(previousSnapshot, this.snapshot);
-            this.renderHud();
+            if (this.fishingGame) this.hudRefreshPending = true;
+            else this.renderHud();
           }),
           gameSocket.on("roomState", (message) => {
             session.latestRoom = message.room;
             session.isHost = Boolean(
               message.room.players.find((player) => player.id === session.playerId)?.isHost
             );
+            this.syncHostManagementControls();
+            if (this.managePlayersOpen) this.renderManagePlayersList();
           }),
           gameSocket.on("actionRejected", (message) => {
             this.hudMessage = message.message;
@@ -416,6 +446,10 @@ export class FarmScene extends Phaser.Scene {
             }
             this.renderHud();
           }),
+          gameSocket.on("playerRemoved", (message) => {
+            session.startNotice = message.message;
+            this.scene.start("StartScene");
+          }),
           gameSocket.on("gameEnded", (message) => {
             this.scene.start("ResultsScene", { results: message });
           }),
@@ -429,6 +463,8 @@ export class FarmScene extends Phaser.Scene {
     this.renderTutorialOverlay();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      document.documentElement.classList.remove("gameplay-touch-lock");
+      document.body.classList.remove("gameplay-touch-lock");
       this.clearRecipeTooltipAutoHide();
       this.stopTouchMovement();
       stopAllEffects();
@@ -1018,6 +1054,35 @@ export class FarmScene extends Phaser.Scene {
     }
 
     this.controls.addEventListener("pointerdown", (event) => {
+      const manageButton = event.target.closest("#manage-players-button");
+      if (manageButton) {
+        event.preventDefault();
+        event.stopPropagation();
+        manageButton.blur();
+        this.setManagePlayersOpen(!this.managePlayersOpen);
+        return;
+      }
+
+      const closeManageButton = event.target.closest("#close-manage-players-button");
+      if (closeManageButton) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.setManagePlayersOpen(false);
+        return;
+      }
+
+      const removePlayerButton = event.target.closest("[data-manage-remove-player]");
+      if (removePlayerButton) {
+        event.preventDefault();
+        event.stopPropagation();
+        removePlayerButton.disabled = true;
+        gameSocket.send({
+          type: "removePlayer",
+          playerId: removePlayerButton.dataset.manageRemovePlayer
+        });
+        return;
+      }
+
       const guideButton = event.target.closest("#guide-button");
       if (guideButton) {
         event.preventDefault();
@@ -1153,8 +1218,65 @@ export class FarmScene extends Phaser.Scene {
     }
   }
 
+  syncHostManagementControls() {
+    const button = this.controls?.querySelector("#manage-players-button");
+    const canManage = !this.isTutorial && Boolean(session.isHost);
+    if (button) button.hidden = !canManage;
+    if (!canManage && this.managePlayersOpen) this.setManagePlayersOpen(false);
+  }
+
+  setManagePlayersOpen(open) {
+    const canManage = !this.isTutorial && Boolean(session.isHost);
+    this.managePlayersOpen = Boolean(open && canManage);
+    const overlay = this.controls?.querySelector("#manage-players-overlay");
+    if (overlay) overlay.hidden = !this.managePlayersOpen;
+    if (this.managePlayersOpen) {
+      this.setGuideOpen(false);
+      this.stopTouchMovement();
+      this.tapTarget = null;
+      this.renderManagePlayersList();
+    }
+  }
+
+  renderManagePlayersList() {
+    const container = this.controls?.querySelector("#manage-players-list");
+    if (!container) return;
+    const players = session.latestRoom?.players || [];
+    const removablePlayers = players.filter((player) => !player.isHost);
+
+    container.innerHTML = players.length
+      ? players
+          .map(
+            (player, index) => `
+              <div class="manage-player-row ${player.id === session.playerId ? "is-you" : ""}">
+                <span class="manage-player-number">${index + 1}</span>
+                <span class="manage-player-name" title="${escapeHtml(player.name)}">${escapeHtml(player.name)}</span>
+                ${
+                  player.isHost
+                    ? '<span class="manage-player-host">HOST</span>'
+                    : `<button class="manage-remove-button" type="button" data-manage-remove-player="${escapeHtml(player.id)}">Remove</button>`
+                }
+              </div>
+            `
+          )
+          .join("")
+      : '<div class="manage-players-empty">No connected players.</div>';
+
+    if (removablePlayers.length === 0) {
+      container.insertAdjacentHTML(
+        "beforeend",
+        '<div class="manage-players-empty">There are no other players to remove.</div>'
+      );
+    }
+  }
+
   setGuideOpen(open) {
     this.guideOpen = Boolean(open);
+    if (this.guideOpen && this.managePlayersOpen) {
+      this.managePlayersOpen = false;
+      const manageOverlay = this.controls?.querySelector("#manage-players-overlay");
+      if (manageOverlay) manageOverlay.hidden = true;
+    }
     const overlay = this.controls?.querySelector("#guide-overlay");
     if (overlay) overlay.hidden = !this.guideOpen;
   }
@@ -1297,10 +1419,28 @@ export class FarmScene extends Phaser.Scene {
     this.stopTouchMovement();
     this.tapTarget = null;
     this.setGuideOpen(false);
+    this.setManagePlayersOpen(false);
+
+    const elements = {
+      overlay,
+      title: overlay.querySelector("#fishing-catch-title"),
+      preview: overlay.querySelector("#fishing-catch-preview"),
+      feedback: overlay.querySelector("#fishing-feedback"),
+      button: overlay.querySelector("#reel-button"),
+      meter: overlay.querySelector(".fishing-meter"),
+      marker: overlay.querySelector("#fishing-marker"),
+      timerText: overlay.querySelector("#fishing-timer-text"),
+      timeFill: overlay.querySelector("#fishing-time-fill"),
+      targetZone: overlay.querySelector("#fishing-target-zone"),
+      hitDots: overlay.querySelector("#fishing-hit-dots")
+    };
 
     const targetWidth = Phaser.Math.Clamp(Number(challenge.targetWidth) || 24, 12, 44);
     const durationMs = Number(challenge.durationMs) || 8_000;
     const now = performance.now();
+    overlay.hidden = false;
+    const meterWidth = Math.max(1, elements.meter?.getBoundingClientRect().width || 1);
+
     this.fishingGame = {
       challenge,
       marker: 4,
@@ -1314,37 +1454,51 @@ export class FarmScene extends Phaser.Scene {
       lockedUntil: now + 900,
       landing: false,
       failed: false,
-      ended: false
+      ended: false,
+      elements,
+      meterWidth,
+      lastSecondaryUiUpdateAt: 0,
+      lastMeterMeasureAt: now,
+      lastReadyState: null
     };
 
-    const title = overlay.querySelector("#fishing-catch-title");
-    const preview = overlay.querySelector("#fishing-catch-preview");
-    const feedback = overlay.querySelector("#fishing-feedback");
-    const button = overlay.querySelector("#reel-button");
-    title.textContent = challenge.label || "Fishing Challenge";
-    preview.innerHTML = `Possible catch: <strong>${escapeHtml(
-      this.describeCatch(challenge)
-    )}</strong> · ${Number(challenge.requiredHits) || 2} accurate reel${
-      Number(challenge.requiredHits) === 1 ? "" : "s"
-    } required${
-      Number(challenge.allowedMisses || 0) > 0
-        ? ' <span class="fishing-line-save">Strong Line: 1 save</span>'
-        : ""
-    }`;
-    feedback.textContent = this.isTutorial
-      ? "Tutorial: watch the marker first. The REEL button will unlock after the bite."
-      : "Wait for the bite...";
-    button.disabled = true;
-    overlay.hidden = false;
+    if (elements.title) elements.title.textContent = challenge.label || "Fishing Challenge";
+    if (elements.preview) {
+      elements.preview.innerHTML = `Possible catch: <strong>${escapeHtml(
+        this.describeCatch(challenge)
+      )}</strong> · ${Number(challenge.requiredHits) || 2} accurate reel${
+        Number(challenge.requiredHits) === 1 ? "" : "s"
+      } required${
+        Number(challenge.allowedMisses || 0) > 0
+          ? ' <span class="fishing-line-save">Strong Line: 1 save</span>'
+          : ""
+      }`;
+    }
+    if (elements.feedback) {
+      elements.feedback.textContent = this.isTutorial
+        ? "Tutorial: watch the marker first. The REEL button will unlock after the bite."
+        : "Wait for the bite...";
+    }
+    if (elements.button) elements.button.disabled = true;
     overlay.classList.remove("fishing-failed", "fishing-success", "fishing-hit");
     this.renderFishingHitDots();
     this.positionFishingTarget();
+    this.positionFishingMarker();
+    if (elements.timeFill) elements.timeFill.style.transform = "scaleX(1)";
     startLoopEffect(this, "reel-sfx", 0.34);
+  }
+
+  positionFishingMarker() {
+    const game = this.fishingGame;
+    const marker = game?.elements?.marker;
+    if (!game || !marker) return;
+    const x = (game.marker / 100) * game.meterWidth;
+    marker.style.transform = `translate3d(${x}px, -50%, 0) translateX(-50%)`;
   }
 
   renderFishingHitDots() {
     const game = this.fishingGame;
-    const container = this.controls?.querySelector("#fishing-hit-dots");
+    const container = game?.elements?.hitDots;
     if (!game || !container) return;
 
     container.innerHTML = Array.from(
@@ -1355,7 +1509,7 @@ export class FarmScene extends Phaser.Scene {
 
   positionFishingTarget() {
     const game = this.fishingGame;
-    const zone = this.controls?.querySelector("#fishing-target-zone");
+    const zone = game?.elements?.targetZone;
     if (!game || !zone) return;
     zone.style.left = `${game.targetCenter - game.targetWidth / 2}%`;
     zone.style.width = `${game.targetWidth}%`;
@@ -1368,8 +1522,8 @@ export class FarmScene extends Phaser.Scene {
     const now = performance.now();
     if (now < game.readyAt || now < game.lockedUntil) return;
 
-    const feedback = this.controls?.querySelector("#fishing-feedback");
-    const overlay = this.controls?.querySelector("#fishing-overlay");
+    const feedback = game.elements?.feedback;
+    const overlay = game.elements?.overlay;
     const insideZone =
       Math.abs(game.marker - game.targetCenter) <= game.targetWidth / 2;
 
@@ -1394,7 +1548,7 @@ export class FarmScene extends Phaser.Scene {
           remaining / 1000
         )}s`;
       }
-      const button = this.controls?.querySelector("#reel-button");
+      const button = game.elements?.button;
       if (button) button.disabled = true;
       overlay?.classList.add("fishing-failed");
       return;
@@ -1427,15 +1581,12 @@ export class FarmScene extends Phaser.Scene {
     const elapsed = now - game.startedAt;
     const duration = Number(game.challenge.durationMs) || 8_000;
     const remaining = Math.max(0, duration - elapsed);
-    const marker = this.controls?.querySelector("#fishing-marker");
-    const timerText = this.controls?.querySelector("#fishing-timer-text");
-    const timeFill = this.controls?.querySelector("#fishing-time-fill");
-    const button = this.controls?.querySelector("#reel-button");
-    const feedback = this.controls?.querySelector("#fishing-feedback");
+    const elements = game.elements || {};
+    const feedback = elements.feedback;
 
     if (!game.landing && !game.failed) {
       const speed = Number(game.challenge.markerSpeed) || 76;
-      game.marker += game.direction * speed * (delta / 1000);
+      game.marker += game.direction * speed * (Math.min(delta, 50) / 1000);
       if (game.marker >= 98) {
         game.marker = 98;
         game.direction = -1;
@@ -1445,29 +1596,51 @@ export class FarmScene extends Phaser.Scene {
       }
     }
 
-    if (marker) marker.style.left = `${game.marker}%`;
-    if (timerText) timerText.textContent = `${(remaining / 1000).toFixed(1)}s`;
-    if (timeFill) timeFill.style.width = `${(remaining / duration) * 100}%`;
+    // Marker movement stays entirely local and uses a compositor transform.
+    // It is not tied to network snapshots, host status or full HUD redraws.
+    this.positionFishingMarker();
 
-    const ready =
-      now >= game.readyAt &&
-      now >= game.lockedUntil &&
-      !game.landing &&
-      !game.failed;
-    if (button) button.disabled = !ready;
-    if (
-      ready &&
-      feedback &&
-      (feedback.textContent === "Wait for the bite..." ||
-        feedback.textContent.startsWith("Tutorial:"))
-    ) {
-      feedback.textContent = "REEL INSIDE THE GOLDEN ZONE!";
-    }
+    if (now - game.lastSecondaryUiUpdateAt >= 50) {
+      game.lastSecondaryUiUpdateAt = now;
+      if (now - game.lastMeterMeasureAt >= 500) {
+        game.lastMeterMeasureAt = now;
+        const nextMeterWidth =
+          elements.meter?.getBoundingClientRect().width || game.meterWidth;
+        if (Math.abs(nextMeterWidth - game.meterWidth) > 1) {
+          game.meterWidth = Math.max(1, nextMeterWidth);
+          this.positionFishingMarker();
+        }
+      }
+      if (elements.timerText) {
+        elements.timerText.textContent = `${(remaining / 1000).toFixed(1)}s`;
+      }
+      if (elements.timeFill) {
+        elements.timeFill.style.transform = `scaleX(${remaining / duration})`;
+      }
 
-    if (game.failed && remaining > 0 && feedback) {
-      feedback.textContent = `FISH ESCAPED — NEXT CAST IN ${Math.ceil(
-        remaining / 1000
-      )}s`;
+      const ready =
+        now >= game.readyAt &&
+        now >= game.lockedUntil &&
+        !game.landing &&
+        !game.failed;
+      if (elements.button && ready !== game.lastReadyState) {
+        elements.button.disabled = !ready;
+        game.lastReadyState = ready;
+      }
+      if (
+        ready &&
+        feedback &&
+        (feedback.textContent === "Wait for the bite..." ||
+          feedback.textContent.startsWith("Tutorial:"))
+      ) {
+        feedback.textContent = "REEL INSIDE THE GOLDEN ZONE!";
+      }
+
+      if (game.failed && remaining > 0 && feedback) {
+        feedback.textContent = `FISH ESCAPED — NEXT CAST IN ${Math.ceil(
+          remaining / 1000
+        )}s`;
+      }
     }
 
     if (remaining <= 0 && !game.landing) {
@@ -1475,7 +1648,7 @@ export class FarmScene extends Phaser.Scene {
         feedback.textContent = "TOO SLOW — THE FISH GOT AWAY!";
       }
       game.failed = true;
-      this.controls?.querySelector("#fishing-overlay")?.classList.add("fishing-failed");
+      elements.overlay?.classList.add("fishing-failed");
       this.finishFishingMinigame(false, 80);
     }
   }
@@ -1486,9 +1659,9 @@ export class FarmScene extends Phaser.Scene {
     game.ended = true;
     stopEffect();
 
-    const overlay = this.controls?.querySelector("#fishing-overlay");
-    const feedback = this.controls?.querySelector("#fishing-feedback");
-    const button = this.controls?.querySelector("#reel-button");
+    const overlay = game.elements?.overlay;
+    const feedback = game.elements?.feedback;
+    const button = game.elements?.button;
     if (button) button.disabled = true;
     if (success) {
       overlay?.classList.add("fishing-success");
@@ -1500,6 +1673,7 @@ export class FarmScene extends Phaser.Scene {
       if (overlay) overlay.hidden = true;
       const challengeId = game.challenge.id;
       this.fishingGame = null;
+      if (this.hudRefreshPending) this.renderHud();
       this.sendGameAction({
         action: "resolveFishing",
         challengeId,
@@ -1700,7 +1874,10 @@ export class FarmScene extends Phaser.Scene {
     this.updateAppleTreeAppearance();
     this.updateKitchenJobDisplays();
 
-    if (!this.lastHudRender || time - this.lastHudRender > 500) {
+    if (
+      !this.fishingGame &&
+      (!this.lastHudRender || time - this.lastHudRender > 500)
+    ) {
       this.lastHudRender = time;
       this.renderHud();
     }
@@ -2104,6 +2281,11 @@ export class FarmScene extends Phaser.Scene {
 
   renderHud() {
     if (!this.hud || !this.snapshot?.state) return;
+    if (this.fishingGame) {
+      this.hudRefreshPending = true;
+      return;
+    }
+    this.hudRefreshPending = false;
 
     const { state, leaderboard, rank, endAt } = this.snapshot;
     const now = this.getServerNow();

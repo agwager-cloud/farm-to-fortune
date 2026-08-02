@@ -1,7 +1,7 @@
 {
   "name": "farm-to-fortune-server",
   "private": true,
-  "version": "0.1.35",
+  "version": "0.1.38",
   "type": "module",
   "scripts": {
     "dev": "node --watch src/index.js",

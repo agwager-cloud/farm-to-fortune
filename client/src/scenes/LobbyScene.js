@@ -53,6 +53,10 @@ export class LobbyScene extends Phaser.Scene {
           )}</span>`;
         }
       }),
+      gameSocket.on("playerRemoved", (message) => {
+        session.startNotice = message.message;
+        this.scene.start("StartScene");
+      }),
       gameSocket.on("disconnected", () => {
         this.scene.start("StartScene");
       })
@@ -115,6 +119,11 @@ export class LobbyScene extends Phaser.Scene {
                     </div>
                     <div class="lobby-player-type">${type.icon} ${escapeHtml(type.label)}</div>
                     <small class="player-bonus-box">${escapeHtml(getModeBonus(typeId, type))}</small>
+                    ${
+                      session.isHost && !player.isHost
+                        ? `<button class="lobby-remove-player-button" data-remove-player="${escapeHtml(player.id)}" type="button">Remove player</button>`
+                        : ""
+                    }
                   </div>
                 `;
               })
@@ -200,6 +209,16 @@ export class LobbyScene extends Phaser.Scene {
         gameSocket.send({
           type: "setDuration",
           durationMinutes: Number(button.dataset.duration)
+        });
+      });
+    }
+
+    for (const button of this.ui.querySelectorAll("[data-remove-player]")) {
+      button.addEventListener("click", () => {
+        button.disabled = true;
+        gameSocket.send({
+          type: "removePlayer",
+          playerId: button.dataset.removePlayer
         });
       });
     }

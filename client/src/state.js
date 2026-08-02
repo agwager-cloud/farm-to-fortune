@@ -5,6 +5,7 @@ export const session = {
   isHost: false,
   latestRoom: null,
   latestSnapshot: null,
+  startNotice: "",
 
   setJoined(message) {
     this.playerId = message.playerId;

@@ -5,7 +5,7 @@ import {
   SERVER_URL,
   SERVER_URL_CONFIGURED
 } from "../config.js";
-import { mountUi, removeUi } from "../game/dom.js";
+import { escapeHtml, mountUi, removeUi } from "../game/dom.js";
 import { gameSocket } from "../net/GameSocket.js";
 import { session } from "../state.js";
 import { attachSceneAudio, removeSceneAudioUi } from "../game/audio.js";
@@ -17,7 +17,9 @@ export class StartScene extends Phaser.Scene {
   }
 
   create() {
+    const startNotice = String(session.startNotice || "");
     session.reset();
+    session.startNotice = "";
     document.body.classList.add("start-scene-active");
     forceKeyboardLayoutReset();
     this.add.image(640, 360, "start-background").setDisplaySize(1280, 720);
@@ -39,11 +41,13 @@ export class StartScene extends Phaser.Scene {
             <p class="late-join-note">Late joining is allowed. Enter the room code shown at the top of the host's farm screen.</p>
             <div id="connection-status" class="status-box status-box-compact">
               ${
-                IS_LOCAL_DEVELOPMENT
-                  ? `Local server: ${SERVER_URL}`
-                  : SERVER_URL_CONFIGURED
-                    ? "Online multiplayer uses a free Render server. The first connection may take up to 60 seconds while it wakes."
-                    : "Online server not configured. Build the itch.io client with your Render WebSocket URL."
+                startNotice
+                  ? `<span class="error-text">${escapeHtml(startNotice)}</span>`
+                  : IS_LOCAL_DEVELOPMENT
+                    ? `Local server: ${SERVER_URL}`
+                    : SERVER_URL_CONFIGURED
+                      ? "Online multiplayer uses a free Render server. The first connection may take up to 60 seconds while it wakes."
+                      : "Online server not configured. Build the itch.io client with your Render WebSocket URL."
               }
             </div>
           </section>
