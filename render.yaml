@@ -9,7 +9,6 @@ services:
     startCommand: npm start
     healthCheckPath: /
     autoDeployTrigger: commit
-    maxShutdownDelaySeconds: 30
     envVars:
       - key: NODE_VERSION
         value: 22.12.0
